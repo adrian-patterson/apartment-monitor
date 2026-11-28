@@ -1,0 +1,35 @@
+[project]
+name = "apartment-monitor"
+version = "0.1.0"
+description = "Unattended camera + audio change monitor for an empty apartment."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "opencv-python-headless>=4.10",
+    "sounddevice>=0.5",
+    "imageio-ffmpeg>=0.5",
+]
+
+[project.scripts]
+apartment-monitor = "apartment_monitor.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
