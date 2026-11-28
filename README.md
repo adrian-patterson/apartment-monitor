@@ -1,7 +1,7 @@
 # apartment-monitor
 
 A homemade, Ring-style monitor for an empty home. It runs on an always-on Linux machine
-(e.g. an old laptop) for weeks unattended, watches the webcam and microphone for changes, and records clips locally.
+(e.g. an old laptop running Pop!_OS) for weeks unattended, watches the webcam and microphone for changes, and records clips locally.
 
 ## Status
 
@@ -50,7 +50,8 @@ Clips land in `recordings/<date>/<time>.mp4` with a `.jpg` snapshot and `.json` 
 
 ## Running unattended
 
-On the target machine (systemd Linux), after creating `config.toml`:
+On the target machine (Pop!_OS; other Ubuntu/Debian-based distros should work), after
+creating `config.toml`:
 
 ```bash
 deploy/install.sh
@@ -59,7 +60,8 @@ deploy/install.sh
 It installs a systemd user service with a watchdog, stops the machine from sleeping
 (including on lid close), bounds the journal, and installs a network watchdog that
 restarts the network and, after a long outage, reboots. See [docs/DEPLOY.md](docs/DEPLOY.md)
-for what it changes and the manual steps (BIOS, auto-login, updates) it cannot do for you.
+for what it changes and the manual steps (BIOS, disk encryption, auto-login, updates) it
+cannot do for you.
 
 What tells you something is wrong:
 

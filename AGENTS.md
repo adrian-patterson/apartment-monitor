@@ -35,8 +35,8 @@ to fix it.
 
 ## Development machine vs target
 
-Development may happen on macOS; the target is Linux (V4L2 camera, PipeWire/ALSA audio,
-systemd). Camera and microphone tuning only means something on the target machine.
+Development may happen on macOS; the target is Pop!_OS (Ubuntu-based: V4L2 camera,
+PipeWire audio, NetworkManager, systemd). Other Debian/Ubuntu systems should work. Camera and microphone tuning only means something on the target machine.
 On macOS, ffmpeg comes from the `imageio-ffmpeg` package when it is not on PATH.
 
 `config.toml` is git-ignored because it will hold secrets; `config.example.toml` documents

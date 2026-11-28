@@ -6,6 +6,10 @@
 # machine has been up an hour and has not rebooted for this in REBOOT_MIN_GAP,
 # so a network outage that no reboot can fix does not become a reboot loop.
 #
+# It never reboots a machine with an encrypted (LUKS) disk, which would wait at
+# the passphrase prompt with nobody there to type it. Set
+# ALLOW_ENCRYPTED_REBOOT=1 if the disk unlocks itself (e.g. with a TPM).
+#
 # Override any setting in /etc/default/network-watchdog.
 set -u
 
@@ -14,6 +18,7 @@ REBOOT_AFTER=${REBOOT_AFTER:-1800}
 REBOOT_MIN_GAP=${REBOOT_MIN_GAP:-21600}
 MIN_UPTIME=${MIN_UPTIME:-3600}
 CHECK_HOSTS=${CHECK_HOSTS:-"1.1.1.1 8.8.8.8 9.9.9.9"}
+ALLOW_ENCRYPTED_REBOOT=${ALLOW_ENCRYPTED_REBOOT:-0}
 
 RUN_DIR=/run/network-watchdog          # cleared on boot
 STATE_DIR=/var/lib/network-watchdog    # survives reboots
@@ -43,7 +48,9 @@ fi
 [[ -f $RUN_DIR/down_since ]] || echo "$now" > "$RUN_DIR/down_since"
 down=$(( now - $(cat "$RUN_DIR/down_since") ))
 
-if (( down >= REBOOT_AFTER )); then
+encrypted() { lsblk -rno TYPE 2>/dev/null | grep -qx crypt; }
+
+if (( down >= REBOOT_AFTER )) && { (( ALLOW_ENCRYPTED_REBOOT )) || ! encrypted; }; then
     uptime_s=$(cut -d. -f1 /proc/uptime)
     last_reboot=$(cat "$STATE_DIR/last_reboot" 2>/dev/null || echo 0)
     if (( uptime_s >= MIN_UPTIME && now - last_reboot >= REBOOT_MIN_GAP )); then

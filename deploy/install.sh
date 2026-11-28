@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install apartment-monitor as an always-on service on a systemd Linux machine
-# (Debian/Ubuntu family). Safe to run again after `git pull`.
+# Install apartment-monitor as an always-on service on Pop!_OS (other
+# Ubuntu/Debian-based systemd distros should work too). Safe to run again
+# after `git pull`.
 #
 # Run as the user the monitor should run as (not root); sudo is used for the
 # system-wide parts. Pass --skip-system to only (re)install the user service.
@@ -16,8 +17,26 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -ne 0 ]] || die "run as the user that will own the service, not root"
 command -v systemctl >/dev/null || die "systemd is required"
-command -v uv >/dev/null || die "uv is not on PATH; install it first: https://docs.astral.sh/uv/getting-started/installation/"
+command -v uv >/dev/null || die "uv is not on PATH; install it first: curl -LsSf https://astral.sh/uv/install.sh | sh"
 [[ -f $REPO/config.toml ]] || die "create $REPO/config.toml first (cp config.example.toml config.toml)"
+
+# shellcheck disable=SC1091
+OS_ID=$(. /etc/os-release 2>/dev/null && echo "${ID:-}")
+if [[ $OS_ID != pop ]]; then
+    echo "note: written for Pop!_OS; continuing on '${OS_ID:-unknown}'"
+fi
+
+# Pop!_OS's installer encrypts the disk by default. An encrypted machine stops at
+# the passphrase prompt on every boot, so it cannot recover from a power cut or
+# reboot on its own; the network watchdog then never reboots (see docs/DEPLOY.md).
+if lsblk -rno TYPE 2>/dev/null | grep -qx crypt; then
+    cat <<'WARN'
+
+WARNING: this disk is encrypted (LUKS). After any reboot or power cut the
+machine waits for the passphrase and the monitor does not start until someone
+types it. The network watchdog will restart the network but never reboot.
+WARN
+fi
 
 if (( ! SKIP_SYSTEM )); then
     say "System packages (ffmpeg, PortAudio)"
@@ -25,7 +44,7 @@ if (( ! SKIP_SYSTEM )); then
         sudo apt-get update -qq
         sudo apt-get install -y -qq ffmpeg libportaudio2 iputils-ping
     else
-        echo "not a Debian-family system: install ffmpeg and PortAudio with your package manager"
+        echo "no apt-get: install ffmpeg and PortAudio with your package manager"
     fi
 
     say "Camera and microphone access for $USER (video, audio groups)"
