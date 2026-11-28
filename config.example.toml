@@ -46,6 +46,7 @@ chat_id = ""
 send_photos = true         # snapshot when an event starts
 send_videos = true         # clip when it finishes
 max_alerts_per_hour = 20   # beyond this, keep recording locally but stop alerting
+commands = true            # accept /snapshot /clip /status /mute /unmute from chat_id
 
 [outbox]
 # Messages wait here until delivered, so alerts raised while offline arrive later.

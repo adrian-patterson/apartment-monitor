@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
 from .config import OutboxConfig, TelegramConfig
@@ -64,6 +65,52 @@ class AlertPolicy:
         self._recent: deque[float] = deque()  # start times of alerted events
         self._alerted: deque[str] = deque(maxlen=500)  # event ids whose clips we send
         self._suppressed = 0
+        self._muted_until = 0.0
+        self._muted_events = 0
+
+    # -- direct messages (command replies, lifecycle) -------------------------
+
+    def send_text(self, text: str) -> None:
+        self._enqueue("text", text)
+
+    def send_photo(self, caption: str, path: Path) -> None:
+        self._enqueue("photo", caption, path)
+
+    def send_video(self, caption: str, path: Path) -> None:
+        self._enqueue("video", caption, path)
+
+    # -- mute -----------------------------------------------------------------
+
+    @property
+    def muted_until(self) -> float:
+        """Wall time alerts resume, or 0 when not muted."""
+        with self._lock:
+            return self._muted_until
+
+    def mute(self, until: float) -> None:
+        with self._lock:
+            if not self._muted_until:
+                self._muted_events = 0
+            self._muted_until = until
+
+    def unmute(self) -> int:
+        """End the mute now; returns the number of events that were not alerted."""
+        with self._lock:
+            return self._end_mute()
+
+    def tick(self, now: float) -> None:
+        """Announce a mute that has run out. Called periodically."""
+        with self._lock:
+            if not self._muted_until or now < self._muted_until:
+                return
+            missed = self._end_mute()
+        self.send_text(f"🔔 Mute ended. {missed_text(missed)}")
+
+    def _end_mute(self) -> int:
+        missed = self._muted_events
+        self._muted_until = 0.0
+        self._muted_events = 0
+        return missed
 
     def monitor_started(self, detail: str) -> None:
         self._enqueue("text", f"🟢 Monitor started · {format_time(time.time())}\n{detail}")
@@ -75,6 +122,9 @@ class AlertPolicy:
         if event.part != 1:
             return  # one alert per event; later parts arrive as clips
         with self._lock:
+            if self._muted_until and event.wall < self._muted_until:
+                self._muted_events += 1
+                return
             if not self._allow(event.wall):
                 return
             self._alerted.append(event.event_id)
@@ -131,6 +181,12 @@ class AlertPolicy:
             log.exception("could not enqueue %s message", kind)
             return
         self._on_enqueue()
+
+
+def missed_text(n: int) -> str:
+    if n == 0:
+        return "No events while muted."
+    return f"{n} event(s) while muted were recorded on the laptop but not sent."
 
 
 class Sender(Protocol):

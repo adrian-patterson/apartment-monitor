@@ -14,6 +14,7 @@ messages before they can reach a log.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -63,11 +64,23 @@ class TelegramClient:
     def get_me(self) -> dict:
         return self._call("getMe")
 
-    def get_updates(self, offset: int | None = None, timeout: int = 0) -> list[dict]:
+    def get_updates(
+        self,
+        offset: int | None = None,
+        timeout: int = 0,
+        allowed_updates: list[str] | None = None,
+    ) -> list[dict]:
         data: dict[str, Any] = {"timeout": timeout}
         if offset is not None:
             data["offset"] = offset
+        if allowed_updates is not None:
+            data["allowed_updates"] = allowed_updates
         return self._call("getUpdates", data, read_timeout=timeout + 30)
+
+    def set_my_commands(self, commands: list[tuple[str, str]]) -> None:
+        """Register the command menu shown in the Telegram app."""
+        items = [{"command": name, "description": desc} for name, desc in commands]
+        self._call("setMyCommands", {"commands": items})
 
     def send_message(self, chat_id: int | str, text: str) -> dict:
         return self._call("sendMessage", {"chat_id": chat_id, "text": text})
@@ -149,4 +162,6 @@ class TelegramClient:
 def _form_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, list | dict):
+        return json.dumps(value)
     return str(value)

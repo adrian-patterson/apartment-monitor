@@ -94,3 +94,14 @@ def test_missing_or_oversized_file_is_permanent(tmp_path):
         fh.truncate(11 * 1024 * 1024)
     with pytest.raises(PermanentError, match="limit"):
         client.send_photo(1, big)
+
+
+def test_set_my_commands_sends_json():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = request.content.decode()
+        return ok(True)
+
+    client_with(handler).set_my_commands([("status", "Health")])
+    assert "commands=%5B%7B%22command%22%3A+%22status%22" in seen["body"]

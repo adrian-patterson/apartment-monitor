@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from .audio import AudioMonitor
 from .camera import Camera
+from .commands import LiveState
 from .config import Config
 from .detectors import AudioLevelDetector, Detection, LightDetector, MotionDetector
 from .ffmpeg import FfmpegVideoSink, find_ffmpeg, mux_audio
@@ -21,6 +22,7 @@ from .recorder import ClipFinished, EventStarted, Recorder
 from .storage import Storage, enforce_retention
 
 if TYPE_CHECKING:
+    from .commands import CommandPoller
     from .notifier import AlertPolicy, DeliveryWorker
 
 log = logging.getLogger(__name__)
@@ -43,8 +45,9 @@ class Monitor:
         log.info("using ffmpeg at %s; recordings in %s", ffmpeg, cfg.recording.directory)
         cfg.recording.directory.mkdir(parents=True, exist_ok=True)
 
-        telegram = _Telegram.start(cfg) if cfg.telegram.enabled else None
         audio = self._start_audio()
+        live = LiveState(audio_enabled=audio is not None)
+        telegram = _Telegram.start(cfg, live) if cfg.telegram.enabled else None
         storage = Storage(cfg.recording.directory)
         recorder = Recorder(
             cfg.recording,
@@ -78,10 +81,14 @@ class Monitor:
                 if light is not None:
                     detections.append(light.update(frame.image))
                 if audio_det is not None:
-                    detections.extend(audio_det.update(ts, db) for ts, db in audio.drain_levels())
+                    levels = audio.drain_levels()
+                    detections.extend(audio_det.update(ts, db) for ts, db in levels)
+                    if levels:
+                        live.on_audio(frame.wall, levels[-1][1])
                 recorder.update(
                     frame, detections, ring.snapshot() if not recorder.recording else []
                 )
+                live.on_frame(frame, recorder.recording)
                 stats.add(detections)
 
                 now = time.monotonic()
@@ -138,22 +145,32 @@ def _fan_out(*callbacks):
 
 
 class _Telegram:
-    """Outbox, alert policy and delivery worker, started and stopped together.
+    """Outbox, alert policy, delivery worker and command poller, started and
+    stopped together.
 
     Recorder callbacks are handed to a single background thread so the capture
     loop never waits on the outbox's fsync, and alerts keep their order (an
     event's photo is always queued before its clip).
     """
 
-    def __init__(self, outbox, policy: AlertPolicy, worker: DeliveryWorker, client) -> None:
+    def __init__(
+        self,
+        outbox,
+        policy: AlertPolicy,
+        worker: DeliveryWorker,
+        poller: CommandPoller | None,
+        clients: list,
+    ) -> None:
         self._outbox = outbox
         self._policy = policy
         self._worker = worker
-        self._client = client
+        self._poller = poller
+        self._clients = clients
         self._queue = ThreadPoolExecutor(max_workers=1, thread_name_prefix="alerts")
 
     @classmethod
-    def start(cls, cfg: Config) -> _Telegram:
+    def start(cls, cfg: Config, live: LiveState) -> _Telegram:
+        from .commands import CommandHandler, CommandPoller
         from .notifier import AlertPolicy, DeliveryWorker
         from .outbox import Outbox
         from .telegram import TelegramClient
@@ -169,7 +186,19 @@ class _Telegram:
         if pending:
             detail += f"; {pending} queued message(s) from before will follow"
         policy.monitor_started(detail)
-        return cls(outbox, policy, worker, client)
+
+        clients = [client]
+        poller = None
+        if cfg.telegram.commands:
+            # Its own connection, so a 30 s long poll never queues behind an upload.
+            poll_client = TelegramClient(cfg.telegram.bot_token)
+            clients.append(poll_client)
+            handler = CommandHandler(
+                policy, live, cfg.recording.directory, pending_count=outbox.pending_count
+            )
+            poller = CommandPoller(poll_client, cfg.telegram.chat_id, handler, policy)
+            poller.start()
+        return cls(outbox, policy, worker, poller, clients)
 
     def on_event_start(self, event: EventStarted) -> None:
         self._queue.submit(self._policy.on_event_start, event)
@@ -178,10 +207,13 @@ class _Telegram:
         self._queue.submit(self._policy.on_clip, clip)
 
     def stop(self) -> None:
+        if self._poller is not None:
+            self._poller.stop()
         self._queue.shutdown(wait=True)
         self._policy.monitor_stopping()
         self._worker.stop(drain_s=10.0)
-        self._client.close()
+        for client in self._clients:
+            client.close()
         self._outbox.close()
 
 

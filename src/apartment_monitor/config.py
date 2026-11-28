@@ -105,6 +105,8 @@ class TelegramConfig:
     chat_id: int | str = ""
     send_photos: bool = True
     send_videos: bool = True
+    # Accept /snapshot, /clip, /status, /mute and /unmute from chat_id.
+    commands: bool = True
     # Events beyond this many per rolling hour are still recorded locally but
     # not sent, so a misfiring detector cannot flood your phone.
     max_alerts_per_hour: int = 20
