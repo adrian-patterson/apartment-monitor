@@ -1,7 +1,7 @@
 [project]
 name = "apartment-monitor"
 version = "0.1.0"
-description = "Unattended camera + audio change monitor for an empty apartment."
+description = "Unattended camera + audio change monitor for an empty home."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -9,6 +9,7 @@ dependencies = [
     "opencv-python-headless>=4.10",
     "sounddevice>=0.5",
     "imageio-ffmpeg>=0.5",
+    "httpx>=0.27",
 ]
 
 [project.scripts]

@@ -35,3 +35,22 @@ max_clip_s = 120           # long events split into parts (Telegram limit is 50 
 [retention]
 max_age_days = 45
 max_disk_used_fraction = 0.85
+
+[telegram]
+# 1. Create a bot with @BotFather and paste its token here (or set TELEGRAM_BOT_TOKEN).
+# 2. Send the bot any message, then run `apartment-monitor -c config.toml telegram`
+#    to print your chat_id. Rerun it after filling chat_id to send a test message.
+enabled = false
+bot_token = ""
+chat_id = ""
+send_photos = true         # snapshot when an event starts
+send_videos = true         # clip when it finishes
+max_alerts_per_hour = 20   # beyond this, keep recording locally but stop alerting
+
+[outbox]
+# Messages wait here until delivered, so alerts raised while offline arrive later.
+path = "state/outbox.db"   # relative to this file
+keep_sent_days = 14
+retry_min_s = 5
+retry_max_s = 60
+delayed_after_s = 120      # later than this, the message is marked as delayed

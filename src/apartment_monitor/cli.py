@@ -1,4 +1,4 @@
-"""Command-line entry point: ``apartment-monitor run`` and ``apartment-monitor check``."""
+"""Command-line entry point: ``apartment-monitor run|check|telegram``."""
 
 from __future__ import annotations
 
@@ -21,10 +21,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run", help="monitor until stopped (SIGINT/SIGTERM)")
     sub.add_parser("check", help="verify ffmpeg, camera and microphone, then exit")
+    sub.add_parser("telegram", help="find your chat id, or send a test message if chat_id is set")
     args = parser.parse_args(argv)
 
     try:
-        cfg = load_config(args.config)
+        # `telegram` is the setup step that discovers chat_id, so it must run
+        # before the config is complete.
+        cfg = load_config(args.config, strict=args.command != "telegram")
     except (ConfigError, OSError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
@@ -34,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.command == "run":
         return _run(cfg)
+    if args.command == "telegram":
+        return _telegram(cfg)
     return _check(cfg)
 
 
@@ -96,6 +101,44 @@ def _check(cfg) -> int:
     else:
         print("audio:   disabled in config")
     return 0 if ok else 1
+
+
+def _telegram(cfg) -> int:
+    import os
+
+    from .telegram import TelegramClient, TelegramError
+
+    token = cfg.telegram.bot_token or os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    if not token:
+        print("set telegram.bot_token (or TELEGRAM_BOT_TOKEN); create a bot with @BotFather")
+        return 2
+    client = TelegramClient(token)
+    try:
+        me = client.get_me()
+        print(f"bot:     ok @{me.get('username')}")
+        if cfg.telegram.chat_id != "":
+            client.send_message(cfg.telegram.chat_id, "✅ apartment-monitor test message")
+            print(f"chat:    ok test message sent to {cfg.telegram.chat_id}")
+            return 0
+        chats = {}
+        for update in client.get_updates():
+            msg = update.get("message") or update.get("edited_message") or {}
+            chat = msg.get("chat")
+            if chat:
+                name = chat.get("username") or chat.get("title") or chat.get("first_name")
+                chats[chat["id"]] = name
+        if not chats:
+            print(f"chat:    none yet. Send any message to @{me.get('username')}, then rerun.")
+            return 1
+        for chat_id, name in chats.items():
+            print(f"chat:    {chat_id}  ({name})")
+        print("put the right one in [telegram] chat_id, then rerun to send a test message")
+        return 0
+    except TelegramError as exc:
+        print(f"telegram: FAIL {exc}")
+        return 1
+    finally:
+        client.close()
 
 
 if __name__ == "__main__":

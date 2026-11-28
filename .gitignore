@@ -10,3 +10,4 @@ build/
 # Local runtime config (will hold the Telegram token) and recordings
 config.toml
 recordings/
+state/

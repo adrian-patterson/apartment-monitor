@@ -1,7 +1,8 @@
 # AGENTS.md
 
-Unattended camera + microphone monitor for an empty apartment. It runs for a month on a
-Dell laptop with Pop!_OS, lid open and display dark, with nobody there to fix it.
+Unattended camera + microphone monitor for an empty home. It runs for weeks on an
+always-on Linux machine (typically a laptop with its built-in webcam), with nobody there
+to fix it.
 
 ## Commands
 
@@ -21,14 +22,14 @@ Dell laptop with Pop!_OS, lid open and display dark, with nobody there to fix it
   Never read, upload, or delete a `.partial` file.
 - Failures recover rather than exit: camera and microphone reopen with backoff, and
   an encoder failure is recorded in the clip's metadata instead of being raised.
-- Memory and disk stay bounded over 30 days: pre-roll is a fixed-length buffer and
+- Memory and disk stay bounded over weeks of uptime: pre-roll is a fixed-length buffer and
   retention deletes the oldest recordings.
 - Detectors are pure (no I/O, no clocks) so they can be tested with synthetic frames.
 
 ## Development machine vs target
 
-Development happens on macOS; the target is Pop!_OS (Linux, V4L2 camera, PipeWire/ALSA
-audio, systemd). Camera and microphone tuning only means something on the target laptop.
+Development may happen on macOS; the target is Linux (V4L2 camera, PipeWire/ALSA audio,
+systemd). Camera and microphone tuning only means something on the target machine.
 On macOS, ffmpeg comes from the `imageio-ffmpeg` package when it is not on PATH.
 
 `config.toml` is git-ignored because it will hold secrets; `config.example.toml` documents

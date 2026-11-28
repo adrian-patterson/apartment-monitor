@@ -2,12 +2,13 @@
 
 Every field has a default, so an empty file is a valid config. Unknown keys are
 rejected so a typo in the config fails loudly at startup instead of silently
-falling back to a default for a month.
+falling back to a default for weeks.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import os
 import tomllib
 import types
 import typing
@@ -95,6 +96,35 @@ class RetentionConfig:
 
 
 @dataclass(frozen=True)
+class TelegramConfig:
+    enabled: bool = False
+    # From @BotFather. If empty, the TELEGRAM_BOT_TOKEN environment variable is used.
+    bot_token: str = ""
+    # Your chat with the bot. `apartment-monitor telegram` prints it once you
+    # have sent the bot any message.
+    chat_id: int | str = ""
+    send_photos: bool = True
+    send_videos: bool = True
+    # Events beyond this many per rolling hour are still recorded locally but
+    # not sent, so a misfiring detector cannot flood your phone.
+    max_alerts_per_hour: int = 20
+
+
+@dataclass(frozen=True)
+class OutboxConfig:
+    # SQLite queue of messages waiting to be delivered. Relative paths resolve
+    # against the config file's directory.
+    path: Path = Path("state/outbox.db")
+    keep_sent_days: float = 14.0
+    # Delivery retries back off exponentially between these bounds while the
+    # network (or Telegram) is unreachable.
+    retry_min_s: float = 5.0
+    retry_max_s: float = 60.0
+    # Messages delivered later than this after the event are marked as delayed.
+    delayed_after_s: float = 120.0
+
+
+@dataclass(frozen=True)
 class Config:
     camera: CameraConfig = field(default_factory=CameraConfig)
     motion: MotionConfig = field(default_factory=MotionConfig)
@@ -102,6 +132,8 @@ class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     recording: RecordingConfig = field(default_factory=RecordingConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
+    telegram: TelegramConfig = field(default_factory=TelegramConfig)
+    outbox: OutboxConfig = field(default_factory=OutboxConfig)
     log_level: str = "INFO"
     # Log detector scores and capture rate this often (seconds). Useful for tuning.
     stats_interval_s: float = 60.0
@@ -111,18 +143,41 @@ class ConfigError(ValueError):
     pass
 
 
-def load_config(path: Path | None) -> Config:
-    """Load a config file. ``None`` returns the defaults (relative to the cwd)."""
+def load_config(path: Path | None, strict: bool = True) -> Config:
+    """Load a config file. ``None`` returns the defaults (relative to the cwd).
+
+    ``strict=False`` skips the cross-field checks in ``validate`` (used by setup
+    commands that run before the config is complete).
+    """
     if path is None:
         return Config()
     path = Path(path)
     with path.open("rb") as fh:
         data = tomllib.load(fh)
     config = _build(Config, data, "")
-    rec = config.recording
+    base = path.parent
+    rec, box = config.recording, config.outbox
     if not rec.directory.is_absolute():
-        rec = dataclasses.replace(rec, directory=(path.parent / rec.directory).resolve())
-        config = dataclasses.replace(config, recording=rec)
+        rec = dataclasses.replace(rec, directory=(base / rec.directory).resolve())
+    if not box.path.is_absolute():
+        box = dataclasses.replace(box, path=(base / box.path).resolve())
+    config = dataclasses.replace(config, recording=rec, outbox=box)
+    return validate(config) if strict else config
+
+
+def validate(config: Config) -> Config:
+    """Check settings that only make sense together. Returns the config (with
+    the bot token filled in from the environment when not set in the file)."""
+    tg = config.telegram
+    if tg.enabled:
+        token = tg.bot_token or os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        if not token:
+            raise ConfigError("telegram.enabled needs telegram.bot_token or TELEGRAM_BOT_TOKEN")
+        if tg.chat_id == "":
+            raise ConfigError(
+                "telegram.enabled needs telegram.chat_id (run `apartment-monitor telegram`)"
+            )
+        config = dataclasses.replace(config, telegram=dataclasses.replace(tg, bot_token=token))
     return config
 
 

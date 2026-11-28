@@ -50,3 +50,23 @@ def test_bool_is_not_a_number(tmp_path):
     p.write_text("[camera]\nwidth = true\n")
     with pytest.raises(ConfigError):
         load_config(p)
+
+
+def test_telegram_enabled_needs_token_and_chat(tmp_path, monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    path = tmp_path / "c.toml"
+    path.write_text("[telegram]\nenabled = true\nchat_id = 5\n")
+    with pytest.raises(ConfigError, match="bot_token"):
+        load_config(path)
+    assert load_config(path, strict=False).telegram.chat_id == 5
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "1:abc")
+    assert load_config(path).telegram.bot_token == "1:abc"
+    path.write_text('[telegram]\nenabled = true\nbot_token = "1:x"\n')
+    with pytest.raises(ConfigError, match="chat_id"):
+        load_config(path)
+
+
+def test_outbox_path_relative_to_config(tmp_path):
+    path = tmp_path / "c.toml"
+    path.write_text("")
+    assert load_config(path).outbox.path == (tmp_path / "state" / "outbox.db").resolve()
