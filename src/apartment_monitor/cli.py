@@ -100,6 +100,23 @@ def _check(cfg) -> int:
             ok = False
     else:
         print("audio:   disabled in config")
+
+    if cfg.health.heartbeat_url:
+        from .health import http_ping
+
+        try:
+            http_ping(cfg.health.heartbeat_url)
+            print("heartbeat: ok, ping sent")
+        except Exception as exc:
+            print(f"heartbeat: FAIL {exc}")
+            ok = False
+    else:
+        print("heartbeat: not configured")
+
+    from .health import describe_power, read_power
+
+    power = read_power()
+    print(f"power:   {describe_power(power) if power else 'not reported (no laptop battery?)'}")
     return 0 if ok else 1
 
 

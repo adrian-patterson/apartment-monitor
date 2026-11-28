@@ -9,13 +9,20 @@ to fix it.
 - `uv sync`: install dependencies (uv only; do not use pip)
 - `uv run pytest`: tests
 - `uv run ruff check .` and `uv run ruff format .`: lint and format
-- `uv run apartment-monitor -c config.toml check`: verify ffmpeg, camera, microphone
+- `uv run apartment-monitor -c config.toml check`: verify ffmpeg, camera, microphone,
+  heartbeat URL, power reporting
+- `uv run apartment-monitor -c config.toml telegram`: find the chat id, send a test message
 - `uv run apartment-monitor -c config.toml run`: monitor until SIGINT/SIGTERM
+- `deploy/install.sh`: install as a systemd user service on the target (rerunnable);
+  see `docs/DEPLOY.md`
 
 ## Invariants
 
 - The capture loop never blocks on disk, ffmpeg, or the network. Encoding runs in the
   sink's thread; finalizing runs on the recorder's executor.
+- Each pass of the capture loop finishes within seconds, even while the camera is
+  missing (`Camera.read` waits at most about 1 s), because the loop pings the systemd
+  watchdog and systemd restarts the service after `WatchdogSec` of silence.
 - Local disk is the source of truth. Every clip and snapshot is written to disk before
   anything is sent anywhere. Network delivery (Telegram) is a copy, never the only copy.
 - Files being written end in `.partial` and are renamed atomically when complete.

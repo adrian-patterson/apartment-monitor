@@ -55,3 +55,13 @@ keep_sent_days = 14
 retry_min_s = 5
 retry_max_s = 60
 delayed_after_s = 120      # later than this, the message is marked as delayed
+
+[health]
+# Push-monitor URL (healthchecks.io, Uptime Kuma, Better Stack, ...) pinged while
+# the camera is delivering frames. The service alerts you when pings stop, which
+# covers what Telegram cannot: the machine is off, crashed, or offline for good.
+heartbeat_url = ""
+heartbeat_interval_s = 300
+check_interval_s = 30
+stale_after_s = 120        # camera or mic silent this long: alert "down" on Telegram
+alert_on_power = true      # alert when mains power is lost and restored (laptops)

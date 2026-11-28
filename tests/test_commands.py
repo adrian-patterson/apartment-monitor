@@ -13,6 +13,7 @@ from apartment_monitor.commands import (
     parse_duration,
 )
 from apartment_monitor.config import TelegramConfig
+from apartment_monitor.health import Power
 from apartment_monitor.notifier import AlertPolicy
 from apartment_monitor.outbox import Outbox
 from apartment_monitor.recorder import EventStarted
@@ -48,7 +49,9 @@ def env(tmp_path):
         pending_count=e.box.pending_count,
         clock=lambda: e.now,
         disk_usage=lambda _p: (100 * GB, 40 * GB, 60 * GB),
+        power=lambda: e.power,
     )  # fmt: skip
+    e.power = None
     return e
 
 
@@ -114,6 +117,13 @@ def test_status_reports_health(env):
     assert "Recording now" in text
     assert "60.0 GB free (40% used)" in text
     assert "Queued messages: 1" in text
+    assert "Power" not in text  # not reported on machines without sysfs power info
+
+
+def test_status_shows_power(env):
+    env.power = Power(False, 31)
+    env.handler.handle("/status")
+    assert "Power: ⚠️ on battery, 31%" in drain(env.box)[0].text
 
 
 def test_status_flags_dead_camera_and_mic(env):

@@ -127,6 +127,20 @@ class OutboxConfig:
 
 
 @dataclass(frozen=True)
+class HealthConfig:
+    # Push-monitor URL pinged while the camera is delivering frames (e.g. a
+    # healthchecks.io check URL). The service alerts you when pings stop: the
+    # machine is off, crashed, offline, or the camera is dead. Empty = off.
+    heartbeat_url: str = ""
+    heartbeat_interval_s: float = 300.0
+    check_interval_s: float = 30.0
+    # Camera or microphone silent this long counts as down (alerted over Telegram).
+    stale_after_s: float = 120.0
+    # Alert when mains power is lost and restored (laptops; read from sysfs).
+    alert_on_power: bool = True
+
+
+@dataclass(frozen=True)
 class Config:
     camera: CameraConfig = field(default_factory=CameraConfig)
     motion: MotionConfig = field(default_factory=MotionConfig)
@@ -136,6 +150,7 @@ class Config:
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     outbox: OutboxConfig = field(default_factory=OutboxConfig)
+    health: HealthConfig = field(default_factory=HealthConfig)
     log_level: str = "INFO"
     # Log detector scores and capture rate this often (seconds). Useful for tuning.
     stats_interval_s: float = 60.0
@@ -180,6 +195,9 @@ def validate(config: Config) -> Config:
                 "telegram.enabled needs telegram.chat_id (run `apartment-monitor telegram`)"
             )
         config = dataclasses.replace(config, telegram=dataclasses.replace(tg, bot_token=token))
+    url = config.health.heartbeat_url
+    if url and not url.startswith(("http://", "https://")):
+        raise ConfigError(f"health.heartbeat_url must be an http(s) URL, got {url!r}")
     return config
 
 

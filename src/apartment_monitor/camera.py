@@ -14,6 +14,8 @@ from .frames import Frame
 
 log = logging.getLogger(__name__)
 
+MAX_RETRY_S = 300.0
+
 
 class Camera:
     """Reads frames at the camera's own pace and hands out ``fps`` of them.
@@ -29,44 +31,55 @@ class Camera:
         self._period = 1.0 / cfg.fps
         self._last_emit = 0.0
         self._failures = 0
+        self._next_open = 0.0
+        self._retry_delay = cfg.reconnect_delay_s
 
     def open(self) -> bool:
-        """Open the camera, retrying until it works or ``stop`` is set."""
-        delay = self._cfg.reconnect_delay_s
-        while not self._stop.is_set():
-            backend = cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_ANY
-            cap = cv2.VideoCapture(self._cfg.device, backend)
-            if cap.isOpened():
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._cfg.width)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._cfg.height)
-                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-                self._cap = cap
-                self._failures = 0
-                log.info(
-                    "camera %s open at %dx%d",
-                    self._cfg.device,
-                    int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-                    int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
-                )
-                return True
-            cap.release()
-            log.warning("camera %s unavailable; retrying in %.0fs", self._cfg.device, delay)
-            if self._stop.wait(delay):
-                break
-            delay = min(delay * 2, 300.0)
+        """Try once to open the camera. On failure the next attempt is scheduled
+        with exponential backoff, and ``read`` keeps returning None until then."""
+        backend = cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_ANY
+        cap = cv2.VideoCapture(self._cfg.device, backend)
+        if cap.isOpened():
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._cfg.width)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._cfg.height)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            self._cap = cap
+            self._failures = 0
+            self._retry_delay = self._cfg.reconnect_delay_s
+            log.info(
+                "camera %s open at %dx%d",
+                self._cfg.device,
+                int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+                int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+            )
+            return True
+        cap.release()
+        log.warning("camera %s unavailable; retrying in %.0fs", self._cfg.device, self._retry_delay)
+        self._next_open = time.monotonic() + self._retry_delay
+        self._retry_delay = min(self._retry_delay * 2, MAX_RETRY_S)
         return False
 
     def read(self) -> Frame | None:
-        """Return the next frame due for processing, or None (dropped or failed)."""
-        if self._cap is None and not self.open():
-            return None
+        """Return the next frame due for processing, or None (dropped, failed,
+        or the camera is closed and waiting to retry).
+
+        Never waits more than about a second, so the caller's loop keeps running
+        (and keeps telling systemd it is alive) while the camera is unavailable.
+        """
+        if self._cap is None:
+            wait = self._next_open - time.monotonic()
+            if wait > 0:
+                self._stop.wait(min(wait, 1.0))
+                return None
+            if not self.open():
+                return None
         ok, image = self._cap.read()
         if not ok or image is None:
             self._failures += 1
             if self._failures >= self._cfg.max_read_failures:
                 log.warning("camera stopped delivering frames; reopening")
                 self.release()
-                self._stop.wait(self._cfg.reconnect_delay_s)
+                self._next_open = time.monotonic() + self._cfg.reconnect_delay_s
             else:
                 time.sleep(0.05)
             return None

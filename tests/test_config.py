@@ -70,3 +70,18 @@ def test_outbox_path_relative_to_config(tmp_path):
     path = tmp_path / "c.toml"
     path.write_text("")
     assert load_config(path).outbox.path == (tmp_path / "state" / "outbox.db").resolve()
+
+
+def test_heartbeat_url_must_be_http(tmp_path):
+    path = tmp_path / "c.toml"
+    path.write_text('[health]\nheartbeat_url = "hc-ping.com/abc"\n')
+    with pytest.raises(ConfigError, match="heartbeat_url"):
+        load_config(path)
+    path.write_text('[health]\nheartbeat_url = "https://hc-ping.com/abc"\n')
+    assert load_config(path).health.heartbeat_url == "https://hc-ping.com/abc"
+
+
+def test_example_config_matches_defaults():
+    """config.example.toml documents every option with its default value."""
+    example = Path(__file__).parent.parent / "config.example.toml"
+    assert load_config(example, strict=False).health == Config().health

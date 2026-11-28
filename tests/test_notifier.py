@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from apartment_monitor.config import OutboxConfig, TelegramConfig
@@ -153,3 +154,45 @@ def test_format_delay():
     assert format_delay(150) == "2m"
     assert format_delay(3 * 3600 + 60) == "3h 1m"
     assert format_delay(2 * 86400 + 3600) == "2d 1h"
+
+    def test_long_outage_is_announced_when_delivery_resumes(self, tmp_path):
+        now = [T0]
+
+        class SlowNetwork(FakeSender):
+            def _send(self, kind, text, path=None):
+                now[0] += 100  # each attempt takes 100 s of wall time
+                return super()._send(kind, text, path)
+
+        sender = SlowNetwork([RetryableError("offline", retry_after=0.01)] * 3)
+        box = Outbox(tmp_path / "o.db")
+        worker = DeliveryWorker(box, sender, 1, OutboxConfig(), clock=lambda: now[0])
+        box.enqueue("text", "first", created_at=T0)
+        box.enqueue("text", "second", created_at=T0)
+        worker.start()
+        deadline = time.monotonic() + 5
+        while len(sender.sent) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        worker.stop(drain_s=1)
+        texts = [t for _, t, _ in sender.sent]
+        assert texts[0].endswith("first")
+        assert texts[1] == "🌐 Connection restored after 5m. Catching up on 1 queued message(s)."
+        assert texts[2].endswith("second")  # the backlog follows the announcement
+
+    def test_short_blip_is_not_announced(self, tmp_path):
+        now = [T0]
+
+        class Blip(FakeSender):
+            def _send(self, kind, text, path=None):
+                now[0] += 1
+                return super()._send(kind, text, path)
+
+        sender = Blip([RetryableError("offline", retry_after=0.01)])
+        box = Outbox(tmp_path / "o.db")
+        worker = DeliveryWorker(box, sender, 1, OutboxConfig(), clock=lambda: now[0])
+        box.enqueue("text", "only", created_at=T0)
+        worker.start()
+        deadline = time.monotonic() + 5
+        while not sender.sent and time.monotonic() < deadline:
+            time.sleep(0.01)
+        worker.stop(drain_s=0.5)
+        assert [t for _, t, _ in sender.sent] == ["only"]

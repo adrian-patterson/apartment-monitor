@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .config import OutboxConfig, TelegramConfig
-from .outbox import Message, Outbox
+from .outbox import PRIORITY_TEXT, Message, Outbox
 from .recorder import ClipFinished, EventStarted
 from .telegram import PermanentError, RetryableError
 
@@ -280,6 +280,7 @@ class DeliveryWorker:
     def _run(self) -> None:
         backoff = self._cfg.retry_min_s
         failures = 0
+        outage_since = 0.0
         next_prune = 0.0
         while True:
             stopping = self._stop.is_set()
@@ -296,6 +297,8 @@ class DeliveryWorker:
                 self._wake.clear()
                 continue
             if outcome.status == "retry":
+                if failures == 0:
+                    outage_since = self._clock()
                 failures += 1
                 delay = outcome.retry_after or backoff
                 backoff = min(backoff * 2, self._cfg.retry_max_s)
@@ -308,8 +311,23 @@ class DeliveryWorker:
                 continue
             if failures:
                 log.info("delivery restored after %d failed attempt(s)", failures)
+                self._announce_restored(self._clock() - outage_since)
             failures = 0
             backoff = self._cfg.retry_min_s
+
+    def _announce_restored(self, outage_s: float) -> None:
+        """Tell the phone why a burst of late alerts is arriving."""
+        if outage_s < self._cfg.delayed_after_s:
+            return
+        pending = self._outbox.pending_count()
+        text = f"🌐 Connection restored after {format_delay(outage_s)}."
+        if pending:
+            text += f" Catching up on {pending} queued message(s)."
+        try:
+            # Ahead of the backlog it explains.
+            self._outbox.enqueue("text", text, priority=PRIORITY_TEXT + 10)
+        except Exception:
+            log.exception("could not enqueue the connection-restored message")
 
     def _sleep(self, seconds: float) -> None:
         if self._stop.is_set():

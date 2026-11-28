@@ -18,8 +18,10 @@ from .config import Config
 from .detectors import AudioLevelDetector, Detection, LightDetector, MotionDetector
 from .ffmpeg import FfmpegVideoSink, find_ffmpeg, mux_audio
 from .frames import FrameRingBuffer
+from .health import HealthMonitor
 from .recorder import ClipFinished, EventStarted, Recorder
 from .storage import Storage, enforce_retention
+from .systemd import Watchdog, notify
 
 if TYPE_CHECKING:
     from .commands import CommandPoller
@@ -66,11 +68,19 @@ class Monitor:
         light = LightDetector(cfg.light) if cfg.light.enabled else None
         audio_det = AudioLevelDetector(cfg.audio) if audio is not None else None
 
+        health = HealthMonitor(cfg.health, live, telegram.policy.send_text if telegram else None)
+        health.start()
+        watchdog = Watchdog()
+        notify("READY=1\nSTATUS=monitoring")
+        if watchdog.enabled:
+            log.info("systemd watchdog on; pinging every %.0fs", watchdog.interval_s)
+
         stats = _Stats()
         next_stats = time.monotonic() + cfg.stats_interval_s
         next_retention = time.monotonic()
         try:
             while not stop.is_set():
+                watchdog.ping()  # camera.read() returns within ~1 s even when the camera is gone
                 frame = camera.read()
                 if frame is None:
                     continue
@@ -93,7 +103,7 @@ class Monitor:
 
                 now = time.monotonic()
                 if now >= next_stats:
-                    stats.log(cfg.stats_interval_s, recorder.recording)
+                    notify(f"STATUS={stats.log(cfg.stats_interval_s, recorder.recording)}")
                     stats = _Stats()
                     next_stats = now + cfg.stats_interval_s
                 if now >= next_retention:
@@ -101,6 +111,8 @@ class Monitor:
                     next_retention = now + cfg.retention.check_interval_s
         finally:
             log.info("shutting down")
+            notify("STOPPING=1")
+            health.stop()
             recorder.close()
             if audio is not None:
                 audio.stop()
@@ -200,6 +212,10 @@ class _Telegram:
             poller.start()
         return cls(outbox, policy, worker, poller, clients)
 
+    @property
+    def policy(self) -> AlertPolicy:
+        return self._policy
+
     def on_event_start(self, event: EventStarted) -> None:
         self._queue.submit(self._policy.on_event_start, event)
 
@@ -232,10 +248,13 @@ class _Stats:
             if d.triggered:
                 self.triggers[d.kind] = self.triggers.get(d.kind, 0) + 1
 
-    def log(self, interval: float, recording: bool) -> None:
+    def log(self, interval: float, recording: bool) -> str:
+        """Log the interval's numbers; returns a one-line summary for systemd."""
         scores = " ".join(f"{k}={v:.3f}" for k, v in sorted(self.max_score.items()))
         trig = " ".join(f"{k}={v}" for k, v in sorted(self.triggers.items())) or "none"
+        fps = self.frames / interval
         log.info(
             "stats: %.1f fps | max scores %s | triggers %s | recording=%s",
-            self.frames / interval, scores or "-", trig, recording,
+            fps, scores or "-", trig, recording,
         )  # fmt: skip
+        return f"{fps:.1f} fps, {'recording' if recording else 'idle'}"

@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart the network, then reboot, after a long connectivity loss
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/network-watchdog
+ExecStart=/usr/local/sbin/network-watchdog

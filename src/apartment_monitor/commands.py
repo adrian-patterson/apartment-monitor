@@ -21,6 +21,7 @@ from pathlib import Path
 import cv2
 
 from .frames import Frame
+from .health import Power, describe_power, read_power
 from .notifier import AlertPolicy, format_delay, format_time, missed_text
 from .storage import PARTIAL, write_bytes_atomic
 from .telegram import RetryableError, TelegramError
@@ -101,6 +102,7 @@ class CommandHandler:
         pending_count: Callable[[], int] = lambda: 0,
         clock: Callable[[], float] = time.time,
         disk_usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage,
+        power: Callable[[], Power | None] = read_power,
     ) -> None:
         self._policy = policy
         self._live = live
@@ -108,6 +110,7 @@ class CommandHandler:
         self._pending = pending_count
         self._clock = clock
         self._disk_usage = disk_usage
+        self._power = power
 
     def handle(self, text: str) -> None:
         name, _, arg = text.strip().partition(" ")
@@ -188,6 +191,10 @@ class CommandHandler:
             lines.append(f"Disk: {free / 1e9:.1f} GB free ({used / total:.0%} used)")
         except OSError as exc:
             lines.append(f"Disk: ⚠️ {exc}")
+
+        power = self._power()
+        if power is not None:
+            lines.append(f"Power: {describe_power(power)}")
 
         muted = self._policy.muted_until
         if muted:
