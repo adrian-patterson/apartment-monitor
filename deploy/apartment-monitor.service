@@ -25,6 +25,10 @@ RestartSec=10
 WatchdogSec=120
 # Time to finish the clip being written and send the "stopping" message.
 TimeoutStopSec=60
+# SIGTERM only the main process, which then closes its ffmpeg encoders cleanly.
+# The default (control-group) also signals ffmpeg, which then exits 255 and the
+# clip being recorded is lost. Leftovers still get SIGKILL after the timeout.
+KillMode=mixed
 Nice=5
 
 [Install]
