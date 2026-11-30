@@ -31,15 +31,23 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, OSError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
-    logging.basicConfig(
-        level=cfg.log_level.upper(),
-        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
-    )
+    configure_logging(cfg.log_level)
     if args.command == "run":
         return _run(cfg)
     if args.command == "telegram":
         return _telegram(cfg)
     return _check(cfg)
+
+
+def configure_logging(level: str) -> None:
+    logging.basicConfig(
+        level=level.upper(),
+        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+    )
+    # httpx logs every request URL at INFO (httpcore adds more at DEBUG), and the
+    # Telegram bot token is part of that URL. Our own client logs scrubbed errors.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def _run(cfg) -> int:
