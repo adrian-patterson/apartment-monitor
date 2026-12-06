@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import statistics
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -20,6 +20,11 @@ class Detection:
     kind: str  # "motion" | "light" | "audio"
     score: float
     triggered: bool
+
+
+def suppress_triggers(detections: list[Detection]) -> list[Detection]:
+    """Keep the scores (for stats) but drop every trigger, e.g. during startup."""
+    return [replace(d, triggered=False) if d.triggered else d for d in detections]
 
 
 class MotionDetector:

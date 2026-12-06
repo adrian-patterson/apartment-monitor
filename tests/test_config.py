@@ -85,3 +85,10 @@ def test_example_config_matches_defaults():
     """config.example.toml documents every option with its default value."""
     example = Path(__file__).parent.parent / "config.example.toml"
     assert load_config(example, strict=False).health == Config().health
+
+
+def test_startup_grace_default_and_override(tmp_path):
+    assert Config().startup_grace_s == 60.0
+    path = tmp_path / "c.toml"
+    path.write_text("startup_grace_s = 0\n")
+    assert load_config(path).startup_grace_s == 0.0

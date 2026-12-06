@@ -15,7 +15,13 @@ from .audio import AudioMonitor
 from .camera import Camera
 from .commands import LiveState
 from .config import Config
-from .detectors import AudioLevelDetector, Detection, LightDetector, MotionDetector
+from .detectors import (
+    AudioLevelDetector,
+    Detection,
+    LightDetector,
+    MotionDetector,
+    suppress_triggers,
+)
 from .ffmpeg import FfmpegVideoSink, find_ffmpeg, mux_audio
 from .frames import FrameRingBuffer
 from .health import HealthMonitor
@@ -77,6 +83,11 @@ class Monitor:
 
         stats = _Stats()
         next_stats = time.monotonic() + cfg.stats_interval_s
+        # Auto-exposure and white balance swing for a while after the camera opens,
+        # which the light and motion detectors would read as an event.
+        armed_at = time.monotonic() + cfg.startup_grace_s
+        if cfg.startup_grace_s > 0:
+            log.info("startup grace: detecting nothing for %.0fs", cfg.startup_grace_s)
         next_retention = time.monotonic()
         try:
             while not stop.is_set():
@@ -95,6 +106,12 @@ class Monitor:
                     detections.extend(audio_det.update(ts, db) for ts, db in levels)
                     if levels:
                         live.on_audio(frame.wall, levels[-1][1])
+                if armed_at is not None:
+                    if time.monotonic() < armed_at:
+                        detections = suppress_triggers(detections)
+                    else:
+                        armed_at = None
+                        log.info("startup grace over: detection armed")
                 recorder.update(
                     frame, detections, ring.snapshot() if not recorder.recording else []
                 )

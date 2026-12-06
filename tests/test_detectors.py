@@ -3,9 +3,11 @@ import numpy as np
 from apartment_monitor.config import AudioConfig, LightConfig, MotionConfig
 from apartment_monitor.detectors import (
     AudioLevelDetector,
+    Detection,
     LightDetector,
     MotionDetector,
     rms_dbfs,
+    suppress_triggers,
 )
 
 from .conftest import make_image
@@ -89,3 +91,11 @@ def test_audio_baseline_window_slides():
     for i in range(20):
         det.update(2.0 + i * 0.1, -35.0)  # room got louder for a while
     assert not det.update(4.1, -30.0).triggered  # baseline has adapted
+
+
+def test_suppress_triggers_keeps_scores_drops_triggers():
+    detections = [Detection("light", 50.0, True), Detection("motion", 0.2, False)]
+    assert suppress_triggers(detections) == [
+        Detection("light", 50.0, False),
+        Detection("motion", 0.2, False),
+    ]

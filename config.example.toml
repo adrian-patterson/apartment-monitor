@@ -3,6 +3,7 @@
 
 log_level = "INFO"
 stats_interval_s = 60      # log detector scores this often; use them to tune thresholds
+startup_grace_s = 60       # after starting, learn baselines but record nothing this long
 
 [camera]
 device = 0                 # or "/dev/video0" on Linux

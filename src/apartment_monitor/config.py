@@ -154,6 +154,9 @@ class Config:
     log_level: str = "INFO"
     # Log detector scores and capture rate this often (seconds). Useful for tuning.
     stats_interval_s: float = 60.0
+    # After starting, detectors learn their baselines but trigger nothing for this
+    # long (seconds), while the camera's auto-exposure and the room settle.
+    startup_grace_s: float = 60.0
 
 
 class ConfigError(ValueError):
