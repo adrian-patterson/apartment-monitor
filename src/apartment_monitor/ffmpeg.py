@@ -16,6 +16,12 @@ log = logging.getLogger(__name__)
 
 _STOP = object()
 
+# ffmpeg runs in its own session so that Ctrl+C in a terminal (SIGINT to the whole
+# foreground process group) reaches only the monitor, which then closes ffmpeg's
+# input and the clip is finalized. Signalled directly, ffmpeg exits 255 and the
+# clip being recorded is lost.
+_OWN_SESSION = True
+
 
 def find_ffmpeg(explicit: str | None = None) -> str:
     """Configured path, else ffmpeg on PATH, else the binary bundled by imageio-ffmpeg."""
@@ -78,7 +84,11 @@ class FfmpegVideoSink:
             "-f", "mp4", str(path),
         ]  # fmt: skip
         self._proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            start_new_session=_OWN_SESSION,
         )
         self._thread = threading.Thread(target=self._run, name="video-sink", daemon=True)
         self._thread.start()
@@ -141,6 +151,8 @@ def mux_audio(ffmpeg: str, video: Path, audio: Path, out: Path, timeout: float =
         "-c:v", "copy", "-c:a", "aac", "-b:a", "64k", "-shortest",
         "-movflags", "+faststart", "-f", "mp4", str(out),
     ]  # fmt: skip
-    result = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    result = subprocess.run(
+        cmd, capture_output=True, timeout=timeout, start_new_session=_OWN_SESSION
+    )
     if result.returncode != 0:
         raise RuntimeError(f"audio mux failed: {result.stderr.decode(errors='replace').strip()}")
