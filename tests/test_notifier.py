@@ -69,6 +69,21 @@ class TestAlertPolicy:
         texts = [m.text for m in drain(box)]
         assert any("ffmpeg failed" in t for t in texts)
 
+    def test_mute_stops_clips_of_an_event_already_alerted(self, tmp_path):
+        box = Outbox(tmp_path / "o.db")
+        policy = AlertPolicy(TelegramConfig(), box)
+        policy.on_event_start(event(tmp_path))  # alerted, then muted mid-event
+        drain(box)
+        policy.mute(T0 + 3600)
+        policy.on_clip(clip())
+        policy.on_clip(clip(part=2))
+        assert drain(box) == []
+        policy.on_clip(clip(part=3, video=None, error="ffmpeg failed"))
+        assert ["ffmpeg failed" in m.text for m in drain(box)] == [True]
+        policy.unmute()
+        policy.on_clip(clip(part=4))
+        assert [m.kind for m in drain(box)] == ["video"]
+
     def test_hourly_limit_suppresses_then_resumes(self, tmp_path):
         box = Outbox(tmp_path / "o.db")
         policy = AlertPolicy(TelegramConfig(max_alerts_per_hour=2, send_photos=False), box)

@@ -138,11 +138,14 @@ class AlertPolicy:
         with self._lock:
             if clip.event_id not in self._alerted:
                 return
+            # An event alerted before /mute can run on for many parts; mute covers
+            # them too. A clip that failed to save is still reported.
+            muted = bool(self._muted_until) and clip.ended_wall < self._muted_until
         when = format_time(clip.started_wall)
         if clip.video is None:
             self._enqueue("text", f"⚠️ Clip from {when} could not be saved: {clip.error}")
             return
-        if not self._cfg.send_videos:
+        if muted or not self._cfg.send_videos:
             return
         parts = [f"🎥 {when}", f"{clip.ended_wall - clip.started_wall:.0f}s"]
         parts.append(describe_reasons(clip.reasons))
